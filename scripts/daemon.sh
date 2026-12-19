@@ -52,16 +52,22 @@ fetch_usage() {
     now=$(date +%s)
 
     local new_data old_data
-    new_data=$(printf '%s' "$response" | jq --argjson now "$now" '{
-        five_hour: (if .five_hour.utilization then (.five_hour.utilization | round) else null end),
-        five_hour_resets_at: (if .five_hour.resets_at then (.five_hour.resets_at | sub("\\.[0-9]+.*$"; "Z") | fromdateiso8601) else null end),
-        seven_day: (if .seven_day.utilization then (.seven_day.utilization | round) else null end),
-        seven_day_resets_at: (if .seven_day.resets_at then (.seven_day.resets_at | sub("\\.[0-9]+.*$"; "Z") | fromdateiso8601) else null end),
-        seven_day_sonnet: (if .seven_day_sonnet.utilization then (.seven_day_sonnet.utilization | round) else null end),
-        seven_day_opus: (if .seven_day_opus.utilization then (.seven_day_opus.utilization | round) else null end),
-        seven_day_cowork: (if .seven_day_cowork.utilization then (.seven_day_cowork.utilization | round) else null end),
-        updated_at: $now
-    }' 2>/dev/null) || return 1
+    new_data=$(printf '%s' "$response" | jq --argjson now "$now" '
+        # The API can use +00:00; fromdateiso8601 requires Z and no fractions.
+        def reset_epoch:
+            if . == null then null
+            else sub("\\.[0-9]+"; "") | sub("[+]00:00$"; "Z") | fromdateiso8601
+            end;
+        {
+            five_hour: (if .five_hour.utilization then (.five_hour.utilization | round) else null end),
+            five_hour_resets_at: (.five_hour.resets_at | reset_epoch),
+            seven_day: (if .seven_day.utilization then (.seven_day.utilization | round) else null end),
+            seven_day_resets_at: (.seven_day.resets_at | reset_epoch),
+            seven_day_sonnet: (if .seven_day_sonnet.utilization then (.seven_day_sonnet.utilization | round) else null end),
+            seven_day_opus: (if .seven_day_opus.utilization then (.seven_day_opus.utilization | round) else null end),
+            seven_day_cowork: (if .seven_day_cowork.utilization then (.seven_day_cowork.utilization | round) else null end),
+            updated_at: $now
+        }' 2>/dev/null) || return 1
 
     # Merge: keep existing cache values for any fields the new fetch returned as null.
     # An empty or corrupt cache would fail the merge forever, so overwrite it instead.
